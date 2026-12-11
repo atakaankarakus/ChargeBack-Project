@@ -70,4 +70,5 @@ placeholders, not Softtech's or any institution's actual dispute rules.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Shared for portfolio/viewing purposes only — no reuse license is granted.
+See [LICENSE](LICENSE).
