@@ -1,0 +1,303 @@
+@page "/kullanicilar"
+@rendermode InteractiveServer
+@using ChargebackCore.Data
+@using ChargebackCore.Models
+@using ChargebackCore.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@attribute [Authorize(Roles = IdentitySeed.AdminRole)]
+@inject UserManager<ApplicationUser> UserManager
+@inject RoleManager<IdentityRole> RoleManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ToastService Toast
+
+<PageTitle>Kullanıcılar — ChargeMind</PageTitle>
+
+@if (showAddUser)
+{
+    <div class="cb-modal-backdrop" @onclick="CloseAddUser">
+        <div class="cb-modal" @onclick:stopPropagation="true">
+            <h3>Yeni Kullanıcı Ekle</h3>
+            <div class="cb-threshold-group" style="margin-bottom:12px;">
+                <label>Kullanıcı Adı</label>
+                <input class="cb-search" style="width:100%;" type="text" @bind="newUsername" />
+            </div>
+            <div class="cb-threshold-group" style="margin-bottom:12px;">
+                <label>Görünen Ad</label>
+                <input class="cb-search" style="width:100%;" type="text" @bind="newDisplayName" />
+            </div>
+            <div class="cb-threshold-group" style="margin-bottom:12px;">
+                <label>Şifre</label>
+                <input class="cb-search" style="width:100%;" type="password" @bind="newPassword" placeholder="en az 6 karakter" />
+            </div>
+            <div class="cb-threshold-group" style="margin-bottom:16px;">
+                <label>Rol</label>
+                <Dropdown TValue="string" Options="roleOptions" SelectedValue="newRole"
+                          SelectedValueChanged="@((string v) => newRole = v)" />
+            </div>
+            @if (!string.IsNullOrEmpty(createError))
+            {
+                <p style="color:#DC2626;font-size:12.5px;margin:0 0 12px;">@createError</p>
+            }
+            <div class="cb-modal-actions">
+                <button class="cb-btn cb-btn-secondary" @onclick="CloseAddUser">İptal</button>
+                <button class="cb-btn" @onclick="CreateUser" disabled="@isCreating">
+                    @(isCreating ? "Ekleniyor..." : "Ekle")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (selectedUserForHistory is not null)
+{
+    <div class="cb-modal-backdrop" @onclick="() => selectedUserForHistory = null">
+        <div class="cb-modal cb-modal-wide" @onclick:stopPropagation="true">
+            <h3>@selectedUserForHistory Karar Geçmişi</h3>
+            @{ var userDays = GetDecisionCountsByDay(selectedUserForHistory); var hasAny = userDays.Any(d => d.Lehe + d.Aleyhe > 0); }
+            @if (!hasAny)
+            {
+                <div class="cb-empty"><span class="cb-empty-icon">🗂</span>Bu kullanıcıya ait bir karar kaydı yok.</div>
+            }
+            else
+            {
+                <div class="cb-chart-legend" style="margin-bottom:10px;">
+                    <span class="cb-legend-row"><span class="cb-legend-swatch" style="background:#16A34A;"></span>Lehe</span>
+                    <span class="cb-legend-row"><span class="cb-legend-swatch" style="background:#DC2626;"></span>Aleyhe</span>
+                </div>
+                <div class="cb-vbar-plot">
+                    @foreach (var item in userDays)
+                    {
+                        <div class="cb-vbar-col" title="@item.Label — Lehe: @item.Lehe, Aleyhe: @item.Aleyhe">
+                            <div class="cb-vbar-bar-wrap" style="height:@(Fmt(item.TotalPercent))%;">
+                                @if (item.Lehe + item.Aleyhe > 0)
+                                {
+                                    <div class="cb-vbar-total">@(item.Lehe + item.Aleyhe)</div>
+                                }
+                                <div class="cb-vbar-stack">
+                                    @if (item.Lehe > 0)
+                                    {
+                                        <div class="cb-vbar-seg" style="height:@(Fmt(item.LeheShare))%;background:#16A34A;">
+                                            <span class="cb-vbar-tooltip">Lehe: @item.Lehe</span>
+                                        </div>
+                                    }
+                                    @if (item.Aleyhe > 0)
+                                    {
+                                        <div class="cb-vbar-seg" style="height:@(Fmt(item.AleyheShare))%;background:#DC2626;">
+                                            <span class="cb-vbar-tooltip">Aleyhe: @item.Aleyhe</span>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                            <span class="cb-vbar-label">@item.Label</span>
+                        </div>
+                    }
+                </div>
+            }
+            <div class="cb-modal-actions">
+                <button class="cb-btn" @onclick="() => selectedUserForHistory = null">Kapat</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="cb-page">
+    <div class="cb-page-header">
+        <div class="cb-page-header-text">
+            <h1>Kullanıcılar</h1>
+            <span class="cb-subtitle">Kullanıcı hesapları ve roller</span>
+        </div>
+        <div class="cb-page-header-actions">
+            <button class="cb-btn cb-btn-accent" @onclick="OpenAddUser">+ Kullanıcı Ekle</button>
+        </div>
+    </div>
+
+    <div class="cb-panel">
+        <div class="cb-chart-title">Mevcut Kullanıcılar (@users.Count)</div>
+        <table class="cb-table">
+            <thead>
+                <tr>
+                    <th>Kullanıcı Adı</th>
+                    <th>Görünen Ad</th>
+                    <th>Rol</th>
+                    <th></th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in users)
+                {
+                    <tr style="cursor:default;">
+                        <td>@u.User.UserName</td>
+                        <td>@u.User.DisplayName</td>
+                        <td>
+                            <span class="cb-badge" style="background:@(u.Roles.Contains(IdentitySeed.AdminRole) ? "var(--cb-blue)" : "#6B7280");">
+                                @(u.Roles.Count > 0 ? string.Join(", ", u.Roles) : "(rolsüz)")
+                            </span>
+                        </td>
+                        <td>
+                            <button class="cb-btn cb-btn-sm cb-btn-secondary" @onclick="() => selectedUserForHistory = u.User.UserName">Karar Geçmişi</button>
+                        </td>
+                        <td>
+                            @if (string.Equals(u.User.UserName, currentUsername, StringComparison.OrdinalIgnoreCase))
+                            {
+                                <span class="cb-muted" style="font-size:12px;">(sen)</span>
+                            }
+                            else
+                            {
+                                <button class="cb-btn cb-btn-sm cb-btn-danger" @onclick="() => DeleteUser(u.User)">Sil</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private record UserRow(ApplicationUser User, IList<string> Roles);
+
+    private List<UserRow> users = new();
+    private string? currentUsername;
+
+    private bool showAddUser;
+    private string newUsername = "";
+    private string newDisplayName = "";
+    private string newPassword = "";
+    private string newRole = IdentitySeed.OperatorRole;
+    private bool isCreating;
+    private string? createError;
+
+    private string? selectedUserForHistory;
+
+    private readonly List<(string Value, string Label)> roleOptions = new()
+    {
+        (IdentitySeed.OperatorRole, "Operatör"),
+        (IdentitySeed.AdminRole, "Yönetici"),
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUsername = authState.User.Identity?.Name;
+        await LoadUsers();
+    }
+
+    private async Task LoadUsers()
+    {
+        users.Clear();
+        foreach (var user in UserManager.Users.ToList())
+        {
+            var roles = await UserManager.GetRolesAsync(user);
+            users.Add(new UserRow(user, roles));
+        }
+    }
+
+    private void OpenAddUser()
+    {
+        newUsername = "";
+        newDisplayName = "";
+        newPassword = "";
+        newRole = IdentitySeed.OperatorRole;
+        createError = null;
+        showAddUser = true;
+    }
+
+    private void CloseAddUser() => showAddUser = false;
+
+    private async Task CreateUser()
+    {
+        createError = null;
+
+        if (string.IsNullOrWhiteSpace(newUsername) || string.IsNullOrWhiteSpace(newPassword))
+        {
+            createError = "Kullanıcı adı ve şifre zorunlu.";
+            return;
+        }
+
+        isCreating = true;
+        try
+        {
+            var user = new ApplicationUser
+            {
+                UserName = newUsername.Trim(),
+                DisplayName = string.IsNullOrWhiteSpace(newDisplayName) ? newUsername.Trim() : newDisplayName.Trim(),
+                EmailConfirmed = true
+            };
+
+            var result = await UserManager.CreateAsync(user, newPassword);
+            if (!result.Succeeded)
+            {
+                createError = string.Join(" ", result.Errors.Select(e => e.Description));
+                return;
+            }
+
+            await UserManager.AddToRoleAsync(user, newRole);
+
+            await LoadUsers();
+            Toast.Show($"Kullanıcı eklendi: {user.UserName}");
+            showAddUser = false;
+        }
+        finally
+        {
+            isCreating = false;
+        }
+    }
+
+    private async Task DeleteUser(ApplicationUser user)
+    {
+        // Son Yönetici hesabının silinmesini engelle — herkesin dışarıda kalmasını önlemek için.
+        if (await UserManager.IsInRoleAsync(user, IdentitySeed.AdminRole))
+        {
+            var admins = await UserManager.GetUsersInRoleAsync(IdentitySeed.AdminRole);
+            if (admins.Count <= 1)
+            {
+                Toast.Show("Son Yönetici hesabı silinemez.", "error");
+                return;
+            }
+        }
+
+        await UserManager.DeleteAsync(user);
+        await LoadUsers();
+        Toast.Show($"Kullanıcı silindi: {user.UserName}", "info");
+    }
+
+    private record UserDayStack(string Label, int Lehe, int Aleyhe, double TotalPercent, double LeheShare, double AleyheShare);
+
+    // Audit log'daki Actor alanı kullanıcı adını farklı biçimlerde içeriyor
+    // (örn. "admin (manuel override)", "AI Agent — tetikleyen: admin") — bu yüzden
+    // tam eşleşme yerine içerip içermediğine bakıyoruz. Karar Geçmişi sayfasındaki
+    // grafikle aynı görünüm için son 14 günü aynı şekilde hesaplıyoruz.
+    private List<UserDayStack> GetDecisionCountsByDay(string username)
+    {
+        var userEntries = AuditLogService.LoadAll()
+            .Where(e => e.Actor.Contains(username, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var today = DateTime.Today;
+        var days = Enumerable.Range(0, 14).Select(i => today.AddDays(-13 + i));
+
+        var raw = days.Select(d =>
+        {
+            var dayEntries = userEntries.Where(e => e.Timestamp.Date == d).ToList();
+            var lehe = dayEntries.Count(e => e.Outcome == "Lehe");
+            var aleyhe = dayEntries.Count(e => e.Outcome == "Aleyhe");
+            return (Label: d.ToString("dd.MM"), Lehe: lehe, Aleyhe: aleyhe, Total: lehe + aleyhe);
+        }).ToList();
+
+        var max = raw.Count == 0 ? 0 : raw.Max(r => r.Total);
+
+        return raw.Select(r => new UserDayStack(
+            r.Label,
+            r.Lehe,
+            r.Aleyhe,
+            max == 0 ? 0 : r.Total * 100.0 / max,
+            r.Total == 0 ? 0 : r.Lehe * 100.0 / r.Total,
+            r.Total == 0 ? 0 : r.Aleyhe * 100.0 / r.Total
+        )).ToList();
+    }
+
+    private static string Fmt(double value)
+        => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

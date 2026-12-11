@@ -1,0 +1,46 @@
+@typeparam TValue
+
+<div class="cb-dropdown">
+    <div class="cb-dropdown-control" @onclick="ToggleOpen">
+        <span>@SelectedLabel</span>
+        <span class="cb-dropdown-arrow">▾</span>
+    </div>
+    @if (isOpen)
+    {
+        <div class="cb-dropdown-backdrop" @onclick="Close"></div>
+        <div class="cb-dropdown-list">
+            @foreach (var opt in Options)
+            {
+                <div class="cb-dropdown-item @(IsSelected(opt.Value) ? "cb-dropdown-item-selected" : "")"
+                     @onclick="() => Select(opt.Value)">
+                    @opt.Label
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<(TValue Value, string Label)> Options { get; set; } = new();
+    [Parameter] public TValue SelectedValue { get; set; } = default!;
+    [Parameter] public EventCallback<TValue> SelectedValueChanged { get; set; }
+
+    private bool isOpen;
+
+    private string SelectedLabel
+        => Options.FirstOrDefault(o => IsSelected(o.Value)).Label ?? "";
+
+    private bool IsSelected(TValue value)
+        => EqualityComparer<TValue>.Default.Equals(value, SelectedValue);
+
+    private void ToggleOpen() => isOpen = !isOpen;
+
+    private void Close() => isOpen = false;
+
+    private async Task Select(TValue value)
+    {
+        SelectedValue = value;
+        isOpen = false;
+        await SelectedValueChanged.InvokeAsync(value);
+    }
+}

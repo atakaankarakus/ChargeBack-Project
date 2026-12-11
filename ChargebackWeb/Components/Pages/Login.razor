@@ -1,0 +1,40 @@
+@page "/login"
+@layout Layout.AuthLayout
+@using Microsoft.AspNetCore.Authorization
+@attribute [AllowAnonymous]
+
+<PageTitle>Giriş Yap — ChargeMind</PageTitle>
+
+<div class="cb-login-shell">
+    <div class="cb-login-card">
+        <div class="cb-login-brand">
+            <img src="brain-logo.png" alt="ChargeMind logo" style="width:40px;height:40px;" />
+            <span>ChargeMind</span>
+        </div>
+
+        @if (HttpContext?.Request.Query["error"].Count > 0)
+        {
+            <div class="cb-login-error">Kullanıcı adı veya şifre hatalı.</div>
+        }
+
+        <form method="post" action="/Account/Login">
+            <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+            <div class="cb-threshold-group" style="margin-bottom:14px;">
+                <label>Kullanıcı Adı</label>
+                <input class="cb-search" style="width:260px;" type="text" name="username" autocomplete="username" required autofocus />
+            </div>
+            <div class="cb-threshold-group" style="margin-bottom:18px;">
+                <label>Şifre</label>
+                <input class="cb-search" style="width:260px;" type="password" name="password" autocomplete="current-password" required />
+            </div>
+            <button class="cb-btn" type="submit" style="width:100%;">Giriş Yap</button>
+        </form>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnUrl { get; set; }
+}

@@ -1,0 +1,628 @@
+@page "/islemler"
+@rendermode InteractiveServer
+@using ChargebackCore.Models
+@using ChargebackCore.Services
+@using ChargebackCore.Services.AiAgent
+@inject IJSRuntime JS
+@inject ToastService Toast
+
+<PageTitle>İşlemler — ChargeMind</PageTitle>
+
+@if (showReasonCodeList)
+{
+    <div class="cb-modal-backdrop" @onclick="() => showReasonCodeList = false">
+        <div class="cb-modal cb-modal-wide" @onclick:stopPropagation="true">
+            <h3>Reason Code Listesi</h3>
+            <table class="cb-table">
+                <thead>
+                    <tr>
+                        <th style="width:70px;">Kod</th>
+                        <th>Açıklama</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var reasonCode in TransactionSimulator.ReasonCodes)
+                    {
+                        <tr style="cursor:default;">
+                            <td><span class="cb-badge" style="background:var(--cb-blue);">@reasonCode.Code</span></td>
+                            <td style="font-size:13px;">@reasonCode.Description</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="cb-modal-actions">
+                <button class="cb-btn" @onclick="() => showReasonCodeList = false">Kapat</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (pendingOverrideOutcome is not null && selected is not null)
+{
+    <div class="cb-modal-backdrop" @onclick="CancelOverride">
+        <div class="cb-modal" @onclick:stopPropagation="true">
+            <h3>Kararı Değiştir</h3>
+            <p>
+                <b>@selected.TransactionId</b> işleminin sonucunu manuel olarak
+                <b>@(pendingOverrideOutcome == PredictedOutcome.InFavor ? "Lehe" : "Aleyhe")</b>
+                olarak değiştirmek üzeresiniz. Bu, mevcut otomatik/AI kararının üzerine yazılacak.
+            </p>
+            <div class="cb-threshold-group" style="margin-bottom:16px;">
+                <label>Açıklama (opsiyonel)</label>
+                <textarea class="cb-search" style="width:100%;min-height:70px;resize:vertical;font-family:inherit;"
+                          placeholder="Bu kararı neden manuel olarak değiştiriyorsunuz?"
+                          @bind="overrideNote" @bind:event="oninput"></textarea>
+            </div>
+            <div class="cb-modal-actions">
+                <button class="cb-btn cb-btn-secondary" @onclick="CancelOverride">İptal</button>
+                <button class="cb-btn" @onclick="ConfirmOverride">Evet, Değiştir</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="cb-page">
+    <div class="cb-page-header">
+        <div class="cb-page-header-text">
+            <h1>İşlemler</h1>
+            <span class="cb-subtitle">Filtrele, sırala, detayına gir, karar ver</span>
+        </div>
+        <div class="cb-page-header-actions">
+            <button class="cb-btn cb-btn-accent" @onclick="SimulateNewTransaction" disabled="@isSimulating">
+                @(isSimulating ? "Ekleniyor..." : "+ Yeni İşlem Simüle Et")
+            </button>
+            <button class="cb-btn cb-btn-accent" @onclick="EvaluateAllPending" disabled="@isBulkEvaluating">
+                @(isBulkEvaluating ? $"Değerlendiriliyor... ({bulkProgressDone}/{bulkProgressTotal})" : "Tüm Bekleyenleri AI ile Değerlendir")
+            </button>
+        </div>
+    </div>
+
+    <div class="cb-toolbar">
+        <button class="cb-btn cb-btn-sm cb-btn-secondary" @onclick="Refresh">Yenile</button>
+        <button class="cb-btn cb-btn-sm cb-btn-secondary" @onclick="DownloadTemplate">Şablon İndir</button>
+        <label class="cb-btn cb-btn-sm cb-btn-secondary cb-file-btn @(isImporting ? "cb-btn-disabled" : "")">
+            @(isImporting ? "Yükleniyor..." : "TXT ile Toplu İşlem Yükle")
+            <InputFile OnChange="HandleFileUpload" accept=".txt,.csv" disabled="@isImporting" />
+        </label>
+        <button class="cb-btn cb-btn-sm cb-btn-secondary" @onclick="() => showReasonCodeList = true">Reason Code Listesi</button>
+    </div>
+
+    <p class="cb-hint">
+        Simülasyon, rastgele bir işlem oluşturup hem ortak incoming-transactions.json'a ekler hem de kural motorundan
+        geçirip anında decisions.json'a yazar — sonuç hemen aşağıdaki listede görünür. ChargebackService ayrıca
+        çalışıyorsa aynı kaydı kendi de işler (tutarlılık için). "TXT ile Toplu İşlem Yükle" ile de aynı şeyi
+        virgülle ayrılmış bir dosyadan birden çok kayıt için yapabilirsin — format için önce "Şablon İndir"i kullan.
+    </p>
+
+    <div class="cb-layout">
+        <div class="cb-panel cb-list">
+            <div class="cb-filters">
+                <input class="cb-search" type="text" placeholder="İşlem ID, müşteri, üye iş yeri ara..." @bind="searchText" @bind:event="oninput" />
+                <Dropdown TValue="string" Options="zoneOptions" SelectedValue="zoneFilter"
+                          SelectedValueChanged="@((string v) => { zoneFilter = v; currentPage = 1; })" />
+                <Dropdown TValue="string" Options="outcomeOptions" SelectedValue="outcomeFilter"
+                          SelectedValueChanged="@((string v) => { outcomeFilter = v; currentPage = 1; })" />
+                <button class="cb-btn cb-btn-sm cb-btn-success" @onclick="ExportCsv">CSV Olarak Dışa Aktar</button>
+            </div>
+            <table class="cb-table">
+                <thead>
+                    <tr>
+                        <th>Bölge</th>
+                        <th class="cb-sortable" @onclick='() => SetSort("TransactionId")'>İşlem ID @SortIndicator("TransactionId")</th>
+                        <th>Reason Code</th>
+                        <th class="cb-sortable" @onclick='() => SetSort("Amount")'>Tutar @SortIndicator("Amount")</th>
+                        <th class="cb-sortable" @onclick='() => SetSort("RepresentmentDaysLeft")'>Temsil Süresi @SortIndicator("RepresentmentDaysLeft")</th>
+                        <th>Sonuç</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in PagedRecords())
+                    {
+                        <tr class="@RowClass(r)" @onclick="() => Select(r)" title="@(IsUrgent(r) ? "Temsil süresi kritik seviyeye yaklaşıyor" : null)">
+                            <td><span class="cb-badge cb-zone-@ToLowerClass(r.Zone.ToString())">@r.Zone</span></td>
+                            <td>@r.TransactionId</td>
+                            <td>@r.ReasonCode</td>
+                            <td>@r.Amount.ToString("N2") ₺</td>
+                            <td>@r.RepresentmentDaysLeft gün @(IsUrgent(r) ? "⚠" : "")</td>
+                            <td class="cb-outcome-@ToLowerClass(r.FinalOutcome.ToString())">@r.OutcomeLabel</td>
+                        </tr>
+                    }
+                    @if (!DisplayedRecords().Any())
+                    {
+                        <tr><td colspan="6"><div class="cb-empty"><span class="cb-empty-icon">🔍</span>Filtreyle eşleşen işlem yok.</div></td></tr>
+                    }
+                </tbody>
+            </table>
+
+            @{ var totalFiltered = DisplayedRecords().Count; var totalPages = TotalPages(totalFiltered); }
+            <div class="cb-pagination">
+                <div class="cb-page-size">
+                    <span class="cb-muted" style="font-size:12px;">Sayfa başına: </span>
+                    <Dropdown TValue="int" Options="pageSizeOptions" SelectedValue="pageSize"
+                              SelectedValueChanged="@((int v) => { pageSize = v; currentPage = 1; })" />
+                </div>
+                <div class="cb-page-controls">
+                    <button class="cb-btn cb-btn-sm" @onclick="() => currentPage = 1" disabled="@(currentPage <= 1)">« İlk</button>
+                    <button class="cb-btn cb-btn-sm" @onclick="() => currentPage--" disabled="@(currentPage <= 1)">‹ Geri</button>
+                    <span class="cb-muted" style="font-size:12px;">Sayfa @currentPage / @totalPages (@totalFiltered kayıt)</span>
+                    <button class="cb-btn cb-btn-sm" @onclick="() => currentPage++" disabled="@(currentPage >= totalPages)">İleri ›</button>
+                    <button class="cb-btn cb-btn-sm" @onclick="() => currentPage = totalPages" disabled="@(currentPage >= totalPages)">Son »</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="cb-panel cb-detail">
+            @if (selected is null)
+            {
+                <div class="cb-empty"><span class="cb-empty-icon">📄</span>Bir işlem seçin.</div>
+            }
+            else
+            {
+                <div class="cb-detail-header">
+                    <h2>Detay</h2>
+                    <button class="cb-btn cb-btn-sm cb-btn-secondary" @onclick="ClearSelection">Seçimi Kaldır</button>
+                </div>
+                <div class="cb-field"><span class="cb-muted">İşlem: </span><b>@selected.TransactionId</b></div>
+                <div class="cb-field"><span class="cb-muted">Müşteri: </span>@selected.CustomerId
+                    <span class="cb-muted">&nbsp;&nbsp;Üye İş Yeri: </span>@selected.MerchantId</div>
+                <div class="cb-field"><span class="cb-muted">Reason Code: </span>@selected.ReasonCode - @selected.ReasonDescription</div>
+                <div class="cb-field"><span class="cb-muted">Belge Durumu: </span>@selected.DocumentationComplete</div>
+                <div class="cb-field"><span class="cb-muted">Bölge: </span><b>@selected.ZoneLabel</b></div>
+                <p class="cb-muted" style="font-size:12px;margin-top:2px;">@selected.ZoneReason</p>
+
+                <div class="cb-field">
+                    <span class="cb-muted">Sonuç: </span>
+                    <span class="cb-badge cb-outcome-badge-@ToLowerClass(selected.FinalOutcome.ToString())">@selected.OutcomeLabel</span>
+                    @if (selected.IsManualOverride)
+                    {
+                        <span class="cb-muted" style="font-size:11px;">&nbsp;(manuel override)</span>
+                    }
+                </div>
+                <div class="cb-field" style="margin-bottom:10px;">
+                    <span class="cb-muted" style="font-size:12px;">Manuel karar: </span>
+                    <button class="cb-btn cb-btn-sm cb-btn-success" @onclick='() => RequestOverride(PredictedOutcome.InFavor)'>Lehe</button>
+                    <button class="cb-btn cb-btn-sm cb-btn-danger" @onclick='() => RequestOverride(PredictedOutcome.Against)'>Aleyhe</button>
+                </div>
+
+                <hr style="border-color:var(--cb-border-soft);" />
+
+                @if (selected.Zone == DecisionZone.Gray && selected.AiDecision is null)
+                {
+                    <p class="cb-warning">⚠ Bu işlem gri alanda; net kural yeterli değil.</p>
+                    <button class="cb-btn" @onclick="RunAiAgent" disabled="@isAgentRunning">
+                        @(isAgentRunning ? "Çalışıyor..." : "AI Agent'ı Çalıştır")
+                    </button>
+                }
+
+                @if (selected.AiDecision is AiDecision d)
+                {
+                    <h3>AI Agent Kararı</h3>
+                    <div class="cb-field">
+                        <span class="cb-badge cb-outcome-badge-@ToLowerClass(d.PredictedOutcome.ToString())">@d.PredictedOutcome</span>
+                        <span class="cb-muted">&nbsp;&nbsp;Güven Skoru: @((d.ConfidenceScore).ToString("P0"))</span>
+                    </div>
+
+                    <div class="cb-label">Gerekçe</div>
+                    <p>@d.Reasoning</p>
+
+                    <div class="cb-label">Kanıtlar</div>
+                    <div class="cb-tags">
+                        @foreach (var ev in d.Evidence)
+                        {
+                            <span class="cb-tag">@ev</span>
+                        }
+                    </div>
+
+                    <div class="cb-label">Tool Çağrıları</div>
+                    @foreach (var t in d.ToolCalls)
+                    {
+                        <div class="cb-toolcall">
+                            <div class="cb-tool-name">@t.ToolName</div>
+                            <div class="cb-tool-summary">@t.Summary</div>
+                        </div>
+                    }
+                }
+
+                @if (AuditLogService.GetForTransaction(selected.TransactionId) is { Count: > 0 } history)
+                {
+                    <div class="cb-label" style="margin-top:14px;">Karar Geçmişi</div>
+                    @foreach (var entry in history)
+                    {
+                        <div class="cb-toolcall">
+                            <div class="cb-tool-name">@entry.Timestamp.ToString("dd.MM.yyyy HH:mm") — @entry.Actor — @entry.Outcome</div>
+                            <div class="cb-tool-summary">@entry.Detail</div>
+                        </div>
+                    }
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool showReasonCodeList;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private async Task<string> CurrentUserName()
+    {
+        if (AuthStateTask is null) return "bilinmeyen";
+        var state = await AuthStateTask;
+        return state.User.Identity?.Name ?? "bilinmeyen";
+    }
+
+    private List<ChargebackRecord> records = new();
+    private ChargebackRecord? selected;
+    private ThresholdSettings thresholds = ThresholdService.Load();
+
+    protected override void OnInitialized()
+    {
+        records = ChargebackDataService.LoadRecords();
+        selected = records.FirstOrDefault();
+    }
+
+    private void Refresh()
+    {
+        thresholds = ThresholdService.Load();
+        records = ChargebackDataService.LoadRecords();
+        selected = records.FirstOrDefault();
+        Toast.Show("Veriler yenilendi", "info");
+    }
+
+    private bool isSimulating;
+
+    private void SimulateNewTransaction()
+    {
+        isSimulating = true;
+        try
+        {
+            var newRecord = TransactionSimulator.AddRandomToIncoming();
+            ChargebackDataService.ApplyDecisionEngine(newRecord);
+            records.Add(newRecord);
+            ChargebackDataService.SaveDecisions(records);
+            selected = newRecord;
+            Toast.Show($"Yeni işlem eklendi: {newRecord.TransactionId} ({newRecord.ZoneLabel})");
+        }
+        finally
+        {
+            isSimulating = false;
+        }
+    }
+
+    private bool isImporting;
+
+    private async Task HandleFileUpload(InputFileChangeEventArgs e)
+    {
+        isImporting = true;
+        try
+        {
+            var file = e.File;
+            const long maxSize = 2 * 1024 * 1024;
+            if (file.Size > maxSize)
+            {
+                Toast.Show("Dosya çok büyük (maksimum 2 MB).", "error");
+                return;
+            }
+
+            string text;
+            using (var stream = file.OpenReadStream(maxSize))
+            using (var reader = new StreamReader(stream))
+            {
+                text = await reader.ReadToEndAsync();
+            }
+
+            var result = TransactionImportService.ParseText(text);
+
+            foreach (var record in result.Records)
+            {
+                ChargebackDataService.ApplyDecisionEngine(record);
+            }
+
+            if (result.Records.Count > 0)
+            {
+                TransactionImportService.AddToIncoming(result.Records);
+                records.AddRange(result.Records);
+                ChargebackDataService.SaveDecisions(records);
+            }
+
+            if (result.Errors.Count == 0)
+            {
+                Toast.Show($"{result.Records.Count} işlem içeri aktarıldı.");
+            }
+            else
+            {
+                var preview = string.Join(" | ", result.Errors.Take(3));
+                Toast.Show($"{result.Records.Count} işlem eklendi, {result.Errors.Count} satır hatalı: {preview}", "error");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Show($"Dosya işlenemedi: {ex.Message}", "error");
+        }
+        finally
+        {
+            isImporting = false;
+        }
+    }
+
+    private async Task DownloadTemplate()
+    {
+        var content = TransactionImportService.TemplateHeader + "\n" + TransactionImportService.TemplateExampleRow + "\n";
+        var bytes = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(System.Text.Encoding.UTF8.GetBytes(content)).ToArray();
+        var base64 = Convert.ToBase64String(bytes);
+        await JS.InvokeVoidAsync("downloadFileFromBytes", "toplu-islem-sablonu.csv", "text/csv", base64);
+    }
+
+    private bool isBulkEvaluating;
+    private int bulkProgressDone;
+    private int bulkProgressTotal;
+
+    private async Task EvaluateAllPending()
+    {
+        var pending = records.Where(r => r.Zone == DecisionZone.Gray && r.AiDecision is null).ToList();
+        if (pending.Count == 0 || isBulkEvaluating) return;
+
+        isBulkEvaluating = true;
+        bulkProgressTotal = pending.Count;
+        bulkProgressDone = 0;
+
+        try
+        {
+            var username = await CurrentUserName();
+            var agent = AiAgentFactory.Create();
+            foreach (var record in pending)
+            {
+                if (bulkProgressDone > 0)
+                {
+                    // Free tier dakikalık istek limitine baştan takılmamak için istekler arasına ufak bir boşluk koyuyoruz.
+                    await Task.Delay(1500);
+                }
+
+                var decision = await agent.EvaluateAsync(record);
+                record.AiDecision = decision;
+                record.FinalOutcome = decision.PredictedOutcome;
+
+                AuditLogService.Append(new DecisionAuditEntry
+                {
+                    Timestamp = DateTime.Now,
+                    TransactionId = record.TransactionId,
+                    ReasonCode = record.ReasonCode,
+                    Actor = $"AI Agent (toplu) — tetikleyen: {username}",
+                    Outcome = record.OutcomeLabel,
+                    Detail = $"Güven: {decision.ConfidenceScore:P0} — {decision.Reasoning}"
+                });
+
+                bulkProgressDone++;
+                StateHasChanged();
+            }
+
+            ChargebackDataService.SaveDecisions(records);
+            Toast.Show($"{pending.Count} kayıt AI ile değerlendirildi");
+        }
+        catch (Exception ex)
+        {
+            ChargebackDataService.SaveDecisions(records);
+            Toast.Show($"AI değerlendirmesi başarısız oldu: {ex.Message}", "error");
+        }
+        finally
+        {
+            isBulkEvaluating = false;
+        }
+    }
+
+    private void Select(ChargebackRecord r) => selected = r == selected ? null : r;
+
+    private void ClearSelection() => selected = null;
+
+    private bool IsUrgent(ChargebackRecord r)
+        => r.Zone == DecisionZone.Gray
+           && r.FinalOutcome == PredictedOutcome.Pending
+           && r.RepresentmentDaysLeft <= thresholds.CriticalRepresentmentDays + 3;
+
+    private string RowClass(ChargebackRecord r)
+    {
+        var classes = new List<string>();
+        if (r == selected) classes.Add("cb-row-selected");
+        if (IsUrgent(r)) classes.Add("cb-row-urgent");
+        return string.Join(" ", classes);
+    }
+
+    // CSS sınıf adı üretmek için kullanılıyor — normal ToLower() Türkçe kültüründe "I" harfini
+    // noktasız "ı" yapıp (örn. "InFavor" -> "ınfavor") CSS sınıfıyla eşleşmeyi bozuyordu.
+    private static string ToLowerClass(string value) => value.ToLowerInvariant();
+
+    private string searchText = "";
+    private string zoneFilter = "";
+    private string outcomeFilter = "";
+    private string sortColumn = "";
+    private bool sortAscending = true;
+
+    private readonly List<(string Value, string Label)> zoneOptions = new()
+    {
+        ("", "Tüm Bölgeler"),
+        ("Green", "Yeşil"),
+        ("Red", "Kırmızı"),
+        ("Gray", "Gri"),
+    };
+
+    private readonly List<(string Value, string Label)> outcomeOptions = new()
+    {
+        ("", "Tüm Sonuçlar"),
+        ("InFavor", "Lehe"),
+        ("Against", "Aleyhe"),
+        ("Pending", "Bekliyor"),
+    };
+
+    private readonly List<(int Value, string Label)> pageSizeOptions = new()
+    {
+        (10, "10"),
+        (25, "25"),
+        (50, "50"),
+        (100, "100"),
+    };
+
+    private void SetSort(string column)
+    {
+        if (sortColumn == column)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            sortColumn = column;
+            sortAscending = true;
+        }
+    }
+
+    private string SortIndicator(string column)
+        => sortColumn != column ? "" : (sortAscending ? "▲" : "▼");
+
+    private List<ChargebackRecord> DisplayedRecords()
+    {
+        IEnumerable<ChargebackRecord> query = records;
+
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            var term = searchText.Trim();
+            query = query.Where(r =>
+                r.TransactionId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                r.CustomerId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                r.MerchantId.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(zoneFilter) && Enum.TryParse<DecisionZone>(zoneFilter, out var zone))
+        {
+            query = query.Where(r => r.Zone == zone);
+        }
+
+        if (!string.IsNullOrEmpty(outcomeFilter) && Enum.TryParse<PredictedOutcome>(outcomeFilter, out var outcome))
+        {
+            query = query.Where(r => r.FinalOutcome == outcome);
+        }
+
+        query = sortColumn switch
+        {
+            "TransactionId" => sortAscending ? query.OrderBy(r => r.TransactionId) : query.OrderByDescending(r => r.TransactionId),
+            "Amount" => sortAscending ? query.OrderBy(r => r.Amount) : query.OrderByDescending(r => r.Amount),
+            "RepresentmentDaysLeft" => sortAscending ? query.OrderBy(r => r.RepresentmentDaysLeft) : query.OrderByDescending(r => r.RepresentmentDaysLeft),
+            _ => query
+        };
+
+        return query.ToList();
+    }
+
+    private int pageSize = 25;
+    private int currentPage = 1;
+
+    private int TotalPages(int totalCount)
+        => pageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
+
+    private List<ChargebackRecord> PagedRecords()
+    {
+        var all = DisplayedRecords();
+        var totalPages = TotalPages(all.Count);
+        if (currentPage > totalPages) currentPage = totalPages;
+        if (currentPage < 1) currentPage = 1;
+        return all.Skip((currentPage - 1) * pageSize).Take(pageSize).ToList();
+    }
+
+    private async Task ExportCsv()
+    {
+        var csv = CsvExportService.BuildCsv(DisplayedRecords());
+        var bytes = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray();
+        var base64 = Convert.ToBase64String(bytes);
+        var fileName = $"chargeback-export-{DateTime.Now:yyyyMMdd-HHmmss}.csv";
+        await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, "text/csv", base64);
+        Toast.Show("CSV dosyası indiriliyor", "info");
+    }
+
+    private PredictedOutcome? pendingOverrideOutcome;
+    private string overrideNote = "";
+
+    private void RequestOverride(PredictedOutcome outcome)
+    {
+        pendingOverrideOutcome = outcome;
+        overrideNote = "";
+    }
+
+    private void CancelOverride()
+    {
+        pendingOverrideOutcome = null;
+        overrideNote = "";
+    }
+
+    private async Task ConfirmOverride()
+    {
+        if (pendingOverrideOutcome is PredictedOutcome outcome)
+        {
+            await OverrideOutcome(outcome, overrideNote);
+        }
+        pendingOverrideOutcome = null;
+        overrideNote = "";
+    }
+
+    private async Task OverrideOutcome(PredictedOutcome outcome, string note)
+    {
+        if (selected is null) return;
+
+        selected.FinalOutcome = outcome;
+        selected.IsManualOverride = true;
+        ChargebackDataService.SaveDecisions(records);
+
+        var username = await CurrentUserName();
+        var detail = $"{username}, otomatik/AI kararını geçersiz kılıp elle karar verdi.";
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            detail += $" Gerekçe: {note.Trim()}";
+        }
+
+        AuditLogService.Append(new DecisionAuditEntry
+        {
+            Timestamp = DateTime.Now,
+            TransactionId = selected.TransactionId,
+            ReasonCode = selected.ReasonCode,
+            Actor = $"{username} (manuel override)",
+            Outcome = selected.OutcomeLabel,
+            Detail = detail
+        });
+
+        Toast.Show($"{selected.TransactionId} için karar '{selected.OutcomeLabel}' olarak güncellendi");
+    }
+
+    private bool isAgentRunning;
+
+    private async Task RunAiAgent()
+    {
+        if (selected is null) return;
+        isAgentRunning = true;
+        try
+        {
+            var agent = AiAgentFactory.Create();
+            var decision = await agent.EvaluateAsync(selected);
+            selected.AiDecision = decision;
+            selected.FinalOutcome = decision.PredictedOutcome;
+
+            ChargebackDataService.SaveDecisions(records);
+
+            AuditLogService.Append(new DecisionAuditEntry
+            {
+                Timestamp = DateTime.Now,
+                TransactionId = selected.TransactionId,
+                ReasonCode = selected.ReasonCode,
+                Actor = $"AI Agent — tetikleyen: {await CurrentUserName()}",
+                Outcome = selected.OutcomeLabel,
+                Detail = $"Güven: {decision.ConfidenceScore:P0} — {decision.Reasoning}"
+            });
+
+            Toast.Show($"AI kararı: {selected.OutcomeLabel} (güven %{decision.ConfidenceScore * 100:0})");
+        }
+        catch (Exception ex)
+        {
+            Toast.Show($"AI değerlendirmesi başarısız oldu: {ex.Message}", "error");
+        }
+        finally
+        {
+            isAgentRunning = false;
+        }
+    }
+}

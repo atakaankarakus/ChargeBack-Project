@@ -1,0 +1,46 @@
+[
+  {
+    "transactionId": "txn_20001",
+    "customerId": "cust_901",
+    "merchantId": "merch_44",
+    "reasonCode": "73",
+    "reasonDescription": "İşlem tarafımca yapıldı. Ancak işyeri ürün/hizmet vermedi (veya veremedi, ilgili işyerinin faaliyeti durdu).",
+    "amount": 1599.00,
+    "chargebackDate": "2026-08-11",
+    "representmentDaysLeft": 20,
+    "documentationComplete": true
+  },
+  {
+    "transactionId": "txn_20002",
+    "customerId": "cust_902",
+    "merchantId": "merch_12",
+    "reasonCode": "71",
+    "reasonDescription": "Kartım kayboldu/çalındı. İşlem bilgim/onayım dışındadır.",
+    "amount": 4200.00,
+    "chargebackDate": "2026-08-10",
+    "representmentDaysLeft": 2,
+    "documentationComplete": false
+  },
+  {
+    "transactionId": "txn_20003",
+    "customerId": "cust_903",
+    "merchantId": "merch_09",
+    "reasonCode": "82",
+    "reasonDescription": "ATM nakit çekim/karttan karta para transferi işlemi ile ilgili itirazım var.",
+    "amount": 310.00,
+    "chargebackDate": "2026-08-13",
+    "representmentDaysLeft": 27,
+    "documentationComplete": true
+  },
+  {
+    "transactionId": "txn_20004",
+    "customerId": "cust_904",
+    "merchantId": "merch_21",
+    "reasonCode": "72",
+    "reasonDescription": "İşlem bilgim/onayım dışındadır. İşlem tarihinde kartım bendeydi; kayıp veya çalınmış DEĞİLDİ.",
+    "amount": 899.00,
+    "chargebackDate": "2026-08-12",
+    "representmentDaysLeft": 15,
+    "documentationComplete": true
+  }
+]

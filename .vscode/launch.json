@@ -1,0 +1,15 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "ChargebackUI (WPF)",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build-chargeback-ui",
+            "program": "${workspaceFolder}/ChargebackUI/bin/Debug/net8.0-windows/ChargebackUI.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/ChargebackUI",
+            "stopAtEntry": false
+        }
+    ]
+}

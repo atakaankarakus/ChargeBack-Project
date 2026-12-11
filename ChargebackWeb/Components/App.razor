@@ -1,0 +1,54 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="darkreader-lock" />
+    <base href="/" />
+    <link rel="stylesheet" href="bootstrap/bootstrap.min.css" />
+    <link rel="stylesheet" href="app.css?v=@AppCssVersion" />
+    <link rel="stylesheet" href="ChargebackWeb.styles.css?v=@ProcessStartVersion" />
+    <link rel="icon" type="image/png" href="brain-logo.png" />
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+
+<body>
+    <Routes />
+    <script src="_framework/blazor.web.js"></script>
+    <script src="downloadFile.js"></script>
+</body>
+
+</html>
+
+@code {
+    // app.css'in son değişiklik zamanını sürüm sorgu parametresi olarak ekliyoruz;
+    // böylece her CSS düzenlemesinden sonra tarayıcı önbelleğe takılmadan yeni dosyayı çeker.
+    [Inject] private Microsoft.AspNetCore.Hosting.IWebHostEnvironment Env { get; set; } = default!;
+
+    // ChargebackWeb.styles.css (scoped/component CSS bundle, örn. NavMenu.razor.css) build sırasında
+    // obj/bin altında üretiliyor — app.css gibi wwwroot'ta doğrudan bir dosya olarak bulunmadığı için
+    // son değişiklik zamanını okuyamıyoruz. Bunun yerine process başlangıcına sabitlenmiş bir sürüm
+    // kullanıyoruz; her `dotnet run`/yeniden başlatmada tarayıcı önbelleği otomatik atlanmış olur.
+    private static readonly string ProcessStartVersion = System.DateTime.UtcNow.Ticks.ToString();
+
+    private string AppCssVersion
+    {
+        get
+        {
+            try
+            {
+                var webRoot = Env.WebRootPath ?? System.IO.Path.Combine(Env.ContentRootPath, "wwwroot");
+                var path = System.IO.Path.Combine(webRoot, "app.css");
+                return System.IO.File.Exists(path)
+                    ? System.IO.File.GetLastWriteTimeUtc(path).Ticks.ToString()
+                    : "0";
+            }
+            catch
+            {
+                return "0";
+            }
+        }
+    }
+}

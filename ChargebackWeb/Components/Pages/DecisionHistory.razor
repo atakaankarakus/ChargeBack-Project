@@ -1,0 +1,205 @@
+@page "/karar-gecmisi"
+@rendermode InteractiveServer
+@using ChargebackCore.Models
+@using ChargebackCore.Services
+@inject ToastService Toast
+
+<PageTitle>Karar Geçmişi — ChargeMind</PageTitle>
+
+<div class="cb-page">
+    <div class="cb-page-header">
+        <div class="cb-page-header-text">
+            <h1>Karar Geçmişi</h1>
+            <span class="cb-subtitle">Tüm otomatik, AI ve manuel kararların denetim izi</span>
+        </div>
+        <div class="cb-page-header-actions">
+            <button class="cb-btn cb-btn-accent" @onclick="Refresh">Yenile</button>
+        </div>
+    </div>
+
+    <div class="cb-panel" style="margin-bottom:16px;">
+        <div class="cb-chart-title">
+            Karar Sayısı (Son 14 Gün)
+            <span class="cb-chart-legend">
+                <span class="cb-legend-row"><span class="cb-legend-swatch" style="background:#16A34A;"></span>Lehe</span>
+                <span class="cb-legend-row"><span class="cb-legend-swatch" style="background:#DC2626;"></span>Aleyhe</span>
+            </span>
+        </div>
+        <div class="cb-vbar-plot">
+            @foreach (var item in DecisionsPerDay())
+            {
+                <div class="cb-vbar-col" title="@item.Label — Lehe: @item.Lehe, Aleyhe: @item.Aleyhe">
+                    <div class="cb-vbar-bar-wrap" style="height:@(Fmt(item.TotalPercent))%;">
+                        @if (item.Lehe + item.Aleyhe > 0)
+                        {
+                            <div class="cb-vbar-total">@(item.Lehe + item.Aleyhe)</div>
+                        }
+                        <div class="cb-vbar-stack">
+                            @if (item.Lehe > 0)
+                            {
+                                <div class="cb-vbar-seg" style="height:@(Fmt(item.LeheShare))%;background:#16A34A;">
+                                    <span class="cb-vbar-tooltip">Lehe: @item.Lehe</span>
+                                </div>
+                            }
+                            @if (item.Aleyhe > 0)
+                            {
+                                <div class="cb-vbar-seg" style="height:@(Fmt(item.AleyheShare))%;background:#DC2626;">
+                                    <span class="cb-vbar-tooltip">Aleyhe: @item.Aleyhe</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                    <span class="cb-vbar-label">@item.Label</span>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="cb-panel">
+        <div class="cb-chart-title">Tüm Kayıtlar (@FilteredEntries().Count)</div>
+        <div class="cb-filters">
+            <input class="cb-search" type="text" placeholder="İşlem ID veya kullanıcıya göre ara..." @bind="searchText" @bind:event="oninput" />
+            <Dropdown TValue="string" Options="UserOptions()" SelectedValue="userFilter"
+                      SelectedValueChanged="@((string v) => userFilter = v)" />
+            <label class="cb-checkbox-label">
+                <input type="checkbox" @bind="onlyManualOverrides" />
+                Sadece manuel override
+            </label>
+        </div>
+        <table class="cb-table">
+            <thead>
+                <tr>
+                    <th>Zaman</th>
+                    <th>İşlem ID</th>
+                    <th>Kullanıcı</th>
+                    <th>Sonuç</th>
+                    <th>Detay</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in FilteredEntries())
+                {
+                    <tr style="cursor:default;">
+                        <td class="cb-muted" style="white-space:nowrap;">@entry.Timestamp.ToString("dd.MM.yyyy HH:mm")</td>
+                        <td>@entry.TransactionId</td>
+                        <td>@entry.Actor</td>
+                        <td><span class="cb-badge @OutcomeBadgeClass(entry.Outcome)">@entry.Outcome</span></td>
+                        <td class="cb-muted" style="font-size:12px;max-width:420px;">@entry.Detail</td>
+                    </tr>
+                }
+                @if (!FilteredEntries().Any())
+                {
+                    <tr><td colspan="5"><div class="cb-empty"><span class="cb-empty-icon">🗂</span>Henüz karar kaydı yok.</div></td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<DecisionAuditEntry> entries = new();
+    private string searchText = "";
+    private string userFilter = "";
+    private bool onlyManualOverrides;
+
+    protected override void OnInitialized()
+    {
+        entries = AuditLogService.LoadAll();
+    }
+
+    private void Refresh()
+    {
+        entries = AuditLogService.LoadAll();
+        Toast.Show("Karar geçmişi yenilendi", "info");
+    }
+
+    private List<DecisionAuditEntry> FilteredEntries()
+    {
+        IEnumerable<DecisionAuditEntry> query = entries.OrderByDescending(e => e.Timestamp);
+
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            var term = searchText.Trim();
+            query = query.Where(e =>
+                e.TransactionId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                e.Actor.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(userFilter))
+        {
+            query = query.Where(e => e.Actor.Contains(userFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (onlyManualOverrides)
+        {
+            query = query.Where(e => e.Actor.Contains("manuel override", StringComparison.OrdinalIgnoreCase));
+        }
+
+        return query.ToList();
+    }
+
+    // Actor alanı biçime göre değişiyor ("admin (manuel override)", "AI Agent — tetikleyen: admin" gibi) —
+    // kullanıcı filtresi dropdown'ı için gerçek kullanıcı adını bu biçimlerden çıkarıyoruz.
+    private static string ExtractActorUsername(string actor)
+    {
+        const string overrideMarker = " (manuel override)";
+        const string triggeredMarker = "tetikleyen: ";
+
+        var overrideIndex = actor.IndexOf(overrideMarker, StringComparison.OrdinalIgnoreCase);
+        if (overrideIndex >= 0) return actor[..overrideIndex].Trim();
+
+        var triggeredIndex = actor.IndexOf(triggeredMarker, StringComparison.OrdinalIgnoreCase);
+        if (triggeredIndex >= 0) return actor[(triggeredIndex + triggeredMarker.Length)..].Trim();
+
+        return actor;
+    }
+
+    private List<(string Value, string Label)> UserOptions()
+    {
+        var users = entries
+            .Select(e => ExtractActorUsername(e.Actor))
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(u => u, StringComparer.OrdinalIgnoreCase)
+            .Select(u => (Value: u, Label: u));
+
+        return new List<(string Value, string Label)> { ("", "Tüm Kullanıcılar") }.Concat(users).ToList();
+    }
+
+    private static string OutcomeBadgeClass(string outcome) => outcome switch
+    {
+        "Lehe" => "cb-outcome-badge-infavor",
+        "Aleyhe" => "cb-outcome-badge-against",
+        _ => "cb-outcome-badge-pending"
+    };
+
+    private record DayStack(string Label, int Lehe, int Aleyhe, double TotalPercent, double LeheShare, double AleyheShare);
+
+    private List<DayStack> DecisionsPerDay()
+    {
+        var today = DateTime.Today;
+        var days = Enumerable.Range(0, 14).Select(i => today.AddDays(-13 + i));
+
+        var raw = days.Select(d =>
+        {
+            var dayEntries = entries.Where(e => e.Timestamp.Date == d).ToList();
+            var lehe = dayEntries.Count(e => e.Outcome == "Lehe");
+            var aleyhe = dayEntries.Count(e => e.Outcome == "Aleyhe");
+            return (Label: d.ToString("dd.MM"), Lehe: lehe, Aleyhe: aleyhe, Total: lehe + aleyhe);
+        }).ToList();
+
+        var max = raw.Count == 0 ? 0 : raw.Max(r => r.Total);
+
+        return raw.Select(r => new DayStack(
+            r.Label,
+            r.Lehe,
+            r.Aleyhe,
+            max == 0 ? 0 : r.Total * 100.0 / max,
+            r.Total == 0 ? 0 : r.Lehe * 100.0 / r.Total,
+            r.Total == 0 ? 0 : r.Aleyhe * 100.0 / r.Total
+        )).ToList();
+    }
+
+    private static string Fmt(double value)
+        => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

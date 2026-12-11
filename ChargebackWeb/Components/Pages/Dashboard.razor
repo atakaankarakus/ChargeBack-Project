@@ -1,0 +1,169 @@
+@page "/"
+@rendermode InteractiveServer
+@using ChargebackCore.Models
+@using ChargebackCore.Services
+@inject ToastService Toast
+
+<PageTitle>ChargeMind</PageTitle>
+
+<div class="cb-page">
+    <div class="cb-page-header">
+        <div class="cb-page-header-text">
+            <h1>Dashboard</h1>
+            <span class="cb-subtitle">Genel görünüm ve hızlı işlemler</span>
+        </div>
+        <div class="cb-page-header-actions">
+            <button class="cb-btn cb-btn-accent" @onclick="Refresh">Yenile</button>
+        </div>
+    </div>
+
+    <div class="cb-stats">
+        <div class="cb-tile">
+            <div class="cb-tile-label">Toplam İşlem</div>
+            <div class="cb-tile-value">@records.Count</div>
+        </div>
+        <div class="cb-tile">
+            <div class="cb-tile-label">Yeşil Alan</div>
+            <div class="cb-tile-value cb-green">@records.Count(r => r.Zone == DecisionZone.Green)</div>
+        </div>
+        <div class="cb-tile">
+            <div class="cb-tile-label">Kırmızı Alan</div>
+            <div class="cb-tile-value cb-red">@records.Count(r => r.Zone == DecisionZone.Red)</div>
+        </div>
+        <div class="cb-tile">
+            <div class="cb-tile-label">Gri Alan (AI)</div>
+            <div class="cb-tile-value cb-gray">@records.Count(r => r.Zone == DecisionZone.Gray)</div>
+        </div>
+        <div class="cb-tile">
+            <div class="cb-tile-label">Lehe Sonuçlanan</div>
+            <div class="cb-tile-value cb-green">@records.Count(r => r.FinalOutcome == PredictedOutcome.InFavor)</div>
+        </div>
+        <div class="cb-tile">
+            <div class="cb-tile-label">Aleyhe Sonuçlanan</div>
+            <div class="cb-tile-value cb-red">@records.Count(r => r.FinalOutcome == PredictedOutcome.Against)</div>
+        </div>
+    </div>
+
+    <div class="cb-charts">
+        <div class="cb-panel cb-chart">
+            <div class="cb-chart-title">Bölge Dağılımı</div>
+            @{ var zoneSlices = BuildDonutSlices(ZoneRaw()); var zoneTotal = ZoneRaw().Sum(z => z.Count); }
+            <div class="cb-donut-row">
+                <svg viewBox="0 0 120 120" class="cb-donut" role="img" aria-label="Bölge dağılımı">
+                    <circle cx="60" cy="60" r="45" fill="none" stroke="var(--cb-surface)" stroke-width="18" />
+                    @foreach (var slice in zoneSlices)
+                    {
+                        <circle cx="60" cy="60" r="45" fill="none" stroke="@slice.Color" stroke-width="18"
+                                stroke-dasharray="@FormatDash(slice.DashLength)"
+                                stroke-dashoffset="@FormatNum(-slice.CumulativeBefore)"
+                                transform="rotate(-90 60 60)">
+                            <title>@slice.Label: @slice.Count (%@slice.SharePercent.ToString("0"))</title>
+                        </circle>
+                    }
+                    <text x="60" y="57" text-anchor="middle" class="cb-donut-total-value">@zoneTotal</text>
+                    <text x="60" y="73" text-anchor="middle" class="cb-donut-total-label">toplam</text>
+                </svg>
+                <div class="cb-donut-legend">
+                    @foreach (var slice in zoneSlices)
+                    {
+                        <div class="cb-legend-row">
+                            <span class="cb-legend-swatch" style="background:@slice.Color;"></span>
+                            <span class="cb-legend-label">@slice.Label</span>
+                            <span class="cb-legend-value">@slice.Count <span class="cb-muted">(%@slice.SharePercent.ToString("0"))</span></span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="cb-panel cb-chart">
+            <div class="cb-chart-title">Sonuç Dağılımı</div>
+            @{ var outcomeSlices = BuildDonutSlices(OutcomeRaw()); var outcomeTotal = OutcomeRaw().Sum(o => o.Count); }
+            <div class="cb-donut-row">
+                <svg viewBox="0 0 120 120" class="cb-donut" role="img" aria-label="Sonuç dağılımı">
+                    <circle cx="60" cy="60" r="45" fill="none" stroke="var(--cb-surface)" stroke-width="18" />
+                    @foreach (var slice in outcomeSlices)
+                    {
+                        <circle cx="60" cy="60" r="45" fill="none" stroke="@slice.Color" stroke-width="18"
+                                stroke-dasharray="@FormatDash(slice.DashLength)"
+                                stroke-dashoffset="@FormatNum(-slice.CumulativeBefore)"
+                                transform="rotate(-90 60 60)">
+                            <title>@slice.Label: @slice.Count (%@slice.SharePercent.ToString("0"))</title>
+                        </circle>
+                    }
+                    <text x="60" y="57" text-anchor="middle" class="cb-donut-total-value">@outcomeTotal</text>
+                    <text x="60" y="73" text-anchor="middle" class="cb-donut-total-label">toplam</text>
+                </svg>
+                <div class="cb-donut-legend">
+                    @foreach (var slice in outcomeSlices)
+                    {
+                        <div class="cb-legend-row">
+                            <span class="cb-legend-swatch" style="background:@slice.Color;"></span>
+                            <span class="cb-legend-label">@slice.Label</span>
+                            <span class="cb-legend-value">@slice.Count <span class="cb-muted">(%@slice.SharePercent.ToString("0"))</span></span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<ChargebackRecord> records = new();
+
+    protected override void OnInitialized()
+    {
+        records = ChargebackDataService.LoadRecords();
+    }
+
+    private void Refresh()
+    {
+        records = ChargebackDataService.LoadRecords();
+        Toast.Show("Veriler yenilendi", "info");
+    }
+
+    private List<(string Label, int Count, string Color)> ZoneRaw() => new()
+    {
+        ("Yeşil", records.Count(r => r.Zone == DecisionZone.Green), "#16A34A"),
+        ("Kırmızı", records.Count(r => r.Zone == DecisionZone.Red), "#DC2626"),
+        ("Gri", records.Count(r => r.Zone == DecisionZone.Gray), "#6B7280"),
+    };
+
+    private List<(string Label, int Count, string Color)> OutcomeRaw() => new()
+    {
+        ("Lehe", records.Count(r => r.FinalOutcome == PredictedOutcome.InFavor), "#16A34A"),
+        ("Aleyhe", records.Count(r => r.FinalOutcome == PredictedOutcome.Against), "#DC2626"),
+        ("Bekliyor", records.Count(r => r.FinalOutcome == PredictedOutcome.Pending), "#9CA3AF"),
+    };
+
+    // Donut'ın SVG stroke-dasharray tekniği için çevre uzunluğu: r=45 -> 2*pi*45.
+    private const double DonutCircumference = 2 * Math.PI * 45;
+
+    private record DonutSlice(string Label, int Count, string Color, double SharePercent, double DashLength, double CumulativeBefore);
+
+    private static List<DonutSlice> BuildDonutSlices(List<(string Label, int Count, string Color)> raw)
+    {
+        var total = raw.Sum(r => r.Count);
+        var slices = new List<DonutSlice>();
+        double cumulative = 0;
+
+        foreach (var r in raw)
+        {
+            var share = total == 0 ? 0 : r.Count * 100.0 / total;
+            var dashLength = total == 0 ? 0 : r.Count * DonutCircumference / total;
+            slices.Add(new DonutSlice(r.Label, r.Count, r.Color, share, dashLength, cumulative));
+            cumulative += dashLength;
+        }
+
+        return slices;
+    }
+
+    private static string FormatDash(double length)
+    {
+        var remainder = Math.Max(0, DonutCircumference - length);
+        return $"{FormatNum(length)} {FormatNum(remainder)}";
+    }
+
+    private static string FormatNum(double value)
+        => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+}

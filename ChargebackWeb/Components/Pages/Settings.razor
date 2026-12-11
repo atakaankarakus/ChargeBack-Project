@@ -1,0 +1,191 @@
+@page "/ayarlar"
+@rendermode InteractiveServer
+@using ChargebackCore.Data
+@using ChargebackCore.Services
+@using ChargebackCore.Services.AiAgent
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = IdentitySeed.AdminRole)]
+@inject ToastService Toast
+
+<PageTitle>Ayarlar — ChargeMind</PageTitle>
+
+<div class="cb-page">
+    <div class="cb-page-header">
+        <div class="cb-page-header-text">
+            <h1>Ayarlar</h1>
+            <span class="cb-subtitle">Karar motoru eşikleri ve AI sağlayıcı yapılandırması</span>
+        </div>
+    </div>
+
+    <div class="cb-settings-card cb-settings-card--violet">
+        <div class="cb-settings-card-header">
+            <span class="cb-settings-title">Karar Motoru Eşik Değerleri</span>
+        </div>
+        <p class="cb-hint" style="margin-top:-2px;">
+            Bu değerler, kural motorunun işlemleri otomatik olarak Yeşil (lehte), Kırmızı (aleyhte) ve
+            Gri (AI Agent gerektiren) bölgelere ayırırken kullandığı sınırlardır.
+        </p>
+        <div class="cb-threshold-row">
+            <div class="cb-threshold-group">
+                <label>Kritik Temsil Süresi (gün, ≤)</label>
+                <input class="cb-search" type="number" @bind="thresholds.CriticalRepresentmentDays" />
+            </div>
+            <div class="cb-threshold-group">
+                <label>Güvenli Temsil Süresi (gün, ≥)</label>
+                <input class="cb-search" type="number" @bind="thresholds.SafeRepresentmentDays" />
+            </div>
+            <div class="cb-threshold-group">
+                <label>Yüksek Tutar (₺, ≥)</label>
+                <input class="cb-search" type="number" @bind="thresholds.HighAmount" />
+            </div>
+            <div class="cb-threshold-group">
+                <label>Düşük Tutar (₺, ≤)</label>
+                <input class="cb-search" type="number" @bind="thresholds.LowAmount" />
+            </div>
+            <button class="cb-btn" style="align-self:flex-end;" @onclick="SaveThresholds">Kaydet</button>
+        </div>
+    </div>
+
+    <div class="cb-settings-card cb-settings-card--green">
+        <div class="cb-settings-card-header">
+            <span class="cb-settings-title">AI Sağlayıcı Anahtarları</span>
+            <span class="cb-status-pill @(AiAgentFactory.IsRealAgentConfigured() ? "" : "cb-status-off")">
+                <span class="cb-status-dot"></span>@AiAgentFactory.ActiveProviderName()
+            </span>
+        </div>
+        <p class="cb-hint" style="margin-top:-2px;">
+            Gri bölgeye düşen, net kural eşleşmesi olmayan işlemler AI Agent'a gönderilir. Agent burada seçilen
+            sağlayıcı ve modeli kullanarak kanıtları değerlendirip bir karar üretir.
+        </p>
+        <div class="cb-threshold-row">
+            <div class="cb-threshold-group">
+                <label>AI Sağlayıcı</label>
+                <Dropdown TValue="string" Options="providerOptions" SelectedValue="apiKeys.PreferredProvider"
+                          SelectedValueChanged="@((string v) => apiKeys.PreferredProvider = v)" />
+            </div>
+            <div class="cb-threshold-group">
+                <label>Gemini API Key</label>
+                <div class="cb-key-wrap">
+                    <input class="cb-search" type="@(showGeminiKey ? "text" : "password")" @bind="apiKeys.GeminiApiKey" placeholder="AIza..." />
+                    <button type="button" class="cb-key-toggle" @onclick="() => showGeminiKey = !showGeminiKey" title="@(showGeminiKey ? "Gizle" : "Göster")">
+                        @EyeIcon(showGeminiKey)
+                    </button>
+                </div>
+            </div>
+            <div class="cb-threshold-group">
+                <label>Gemini Model</label>
+                <Dropdown TValue="string" Options="GeminiModelOptions()" SelectedValue="apiKeys.GeminiModel"
+                          SelectedValueChanged="@((string v) => apiKeys.GeminiModel = v)" />
+            </div>
+            <div class="cb-threshold-group">
+                <label>Anthropic API Key</label>
+                <div class="cb-key-wrap">
+                    <input class="cb-search" type="@(showAnthropicKey ? "text" : "password")" @bind="apiKeys.AnthropicApiKey" placeholder="sk-ant-..." />
+                    <button type="button" class="cb-key-toggle" @onclick="() => showAnthropicKey = !showAnthropicKey" title="@(showAnthropicKey ? "Gizle" : "Göster")">
+                        @EyeIcon(showAnthropicKey)
+                    </button>
+                </div>
+            </div>
+            <div class="cb-threshold-group">
+                <label>Anthropic Model</label>
+                <Dropdown TValue="string" Options="AnthropicModelOptions()" SelectedValue="apiKeys.AnthropicModel"
+                          SelectedValueChanged="@((string v) => apiKeys.AnthropicModel = v)" />
+            </div>
+            <div class="cb-threshold-group">
+                <label>Groq API Key</label>
+                <div class="cb-key-wrap">
+                    <input class="cb-search" type="@(showGroqKey ? "text" : "password")" @bind="apiKeys.GroqApiKey" placeholder="gsk_..." />
+                    <button type="button" class="cb-key-toggle" @onclick="() => showGroqKey = !showGroqKey" title="@(showGroqKey ? "Gizle" : "Göster")">
+                        @EyeIcon(showGroqKey)
+                    </button>
+                </div>
+            </div>
+            <div class="cb-threshold-group">
+                <label>Groq Model</label>
+                <Dropdown TValue="string" Options="GroqModelOptions()" SelectedValue="apiKeys.GroqModel"
+                          SelectedValueChanged="@((string v) => apiKeys.GroqModel = v)" />
+            </div>
+            <button class="cb-btn" style="align-self:flex-end;" @onclick="SaveApiKeys">Kaydet</button>
+        </div>
+    </div>
+
+    <div class="cb-settings-card cb-settings-card--amber" style="margin-bottom:0;">
+        <div class="cb-settings-card-header">
+            <span class="cb-settings-title">Sistem Bilgisi</span>
+        </div>
+        <div class="cb-stats" style="margin-bottom:0;margin-top:14px;">
+            <div class="cb-metric-tile">
+                <div class="cb-tile-label">Aktif AI Sağlayıcı</div>
+                <div class="cb-tile-value" style="font-size:24px;">@AiAgentFactory.ActiveProviderName()</div>
+            </div>
+            <div class="cb-metric-tile">
+                <div class="cb-tile-label">Aktif AI Modeli</div>
+                <div class="cb-tile-value" style="font-size:22px;">@AiAgentFactory.ActiveModelName()</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private ThresholdSettings thresholds = ThresholdService.Load();
+    private ApiKeySettings apiKeys = ApiKeyService.Load();
+
+    private readonly List<(string Value, string Label)> providerOptions = new()
+    {
+        ("Auto", "Otomatik (kayıtlı anahtara göre)"),
+        ("Gemini", "Gemini"),
+        ("Claude", "Claude"),
+        ("Groq", "Groq"),
+        ("Mock", "Mock (Sahte)"),
+    };
+
+    private bool showGeminiKey;
+    private bool showAnthropicKey;
+    private bool showGroqKey;
+
+    private static RenderFragment EyeIcon(bool isVisible) => builder =>
+    {
+        const string common = "width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
+        var svg = isVisible
+            ? $"<svg {common}><path d=\"M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94\"></path><path d=\"M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19\"></path><path d=\"M14.12 14.12a3 3 0 1 1-4.24-4.24\"></path><line x1=\"1\" y1=\"1\" x2=\"23\" y2=\"23\"></line></svg>"
+            : $"<svg {common}><path d=\"M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg>";
+        builder.AddMarkupContent(0, svg);
+    };
+
+    private AiModelCatalog modelCatalog = AiModelCatalogService.Load();
+
+    // Kayıtlı model değeri listede yoksa (örn. elle farklı bir isim girilmişse ya da
+    // katalog dosyasından çıkarılmışsa) seçim kaybolmasın diye listeye ekliyoruz.
+    private List<(string Value, string Label)> GeminiModelOptions() =>
+        WithCurrentValue(modelCatalog.GeminiModels, apiKeys.GeminiModel);
+
+    private List<(string Value, string Label)> AnthropicModelOptions() =>
+        WithCurrentValue(modelCatalog.AnthropicModels, apiKeys.AnthropicModel);
+
+    private List<(string Value, string Label)> GroqModelOptions() =>
+        WithCurrentValue(modelCatalog.GroqModels, apiKeys.GroqModel);
+
+    private static List<(string Value, string Label)> WithCurrentValue(List<AiModelOption> catalogOptions, string current)
+    {
+        var options = catalogOptions.Select(o => (o.Value, o.Label)).ToList();
+
+        if (string.IsNullOrWhiteSpace(current) || options.Any(o => o.Value == current))
+            return options;
+
+        var withCurrent = new List<(string Value, string Label)> { (current, $"{current} (özel)") };
+        withCurrent.AddRange(options);
+        return withCurrent;
+    }
+
+    private void SaveThresholds()
+    {
+        ThresholdService.Save(thresholds);
+        Toast.Show("Eşik değerleri kaydedildi");
+    }
+
+    private void SaveApiKeys()
+    {
+        ApiKeyService.Save(apiKeys);
+        Toast.Show($"AI anahtarları kaydedildi (aktif: {AiAgentFactory.ActiveProviderName()})");
+    }
+}

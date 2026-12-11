@@ -1,0 +1,15 @@
+﻿<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                <div class="cb-page" style="padding-top:40px;">
+                    <div class="cb-panel" style="max-width:480px;">
+                        <h2 style="color:white;margin-bottom:8px;">Erişim yetkiniz yok</h2>
+                        <p class="cb-muted">Bu sayfayı görüntülemek için gereken role sahip değilsiniz.</p>
+                    </div>
+                </div>
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>

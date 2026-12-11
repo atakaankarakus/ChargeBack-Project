@@ -1,0 +1,53 @@
+## .NET build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## Visual Studio / Rider / VS Code
+.vs/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea/
+*.DotSettings.user
+
+## Build results
+[Ll]og/
+[Ll]ogs/
+*.pdb
+*.cache
+*.ilk
+*.meta
+
+## NuGet
+*.nupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+## Test results
+[Tt]est[Rr]esult*/
+*.trx
+*.coverage
+*.coveragexml
+
+## Local app data / secrets — never commit real runtime data or keys
+**/appsettings.*.local.json
+*.env
+.env
+secrets.json
+**/secrets/
+
+## Claude Code local settings (machine-specific, not shared)
+.claude/settings.local.json
+
+## OS files
+Thumbs.db
+.DS_Store
