@@ -61,11 +61,12 @@ outside the repo and are never committed.
 
 ## Notes
 
-This is a personal/portfolio project built to demonstrate a multi-front-end
+Prototype developed during my internship at Softtech's Clearing & Chargeback
+team, published here with their approval. It demonstrates a multi-front-end
 .NET architecture (desktop, web, background service) sharing one core
 business logic library, plus an AI-agent-in-the-loop decision flow for
-ambiguous cases. Reason codes, sample data, and thresholds are illustrative,
-not tied to any real institution's actual dispute rules.
+ambiguous cases. Reason codes, sample data, and thresholds are illustrative
+placeholders, not Softtech's or any institution's actual dispute rules.
 
 ## License
 
